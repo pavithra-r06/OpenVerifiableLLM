@@ -20,30 +20,6 @@ folder `release/simple-run/`. The terms (segment, boundary, chain entry, anchor)
 Needs Python 3.12 or newer, `git`, `openssl`, `sha256sum` and network access. On macOS,
 `sha256sum` comes with `brew install coreutils` (as `gsha256sum`).
 
-### Windows
-
-On Windows, install Python 3.12 or newer and Git for Windows. OpenSSL must also be available on your `PATH`.
-
-Use **Git Bash** to run the verification commands below. Do not run the Bash commands directly in PowerShell or CMD.
-
-If OpenSSL is installed with Git for Windows but is not available in Git Bash, add its directory to `PATH`:
-
-```bash
-for dir in /mingw64/bin /ucrt64/bin; do
-    if [ -f "$dir/openssl.exe" ]; then
-        export PATH="$dir:$PATH"
-        break
-    fi
-done
-
-command -v openssl
-```
-
-Source revisions and releases that include this change use the `certifi` CA bundle when none of the standard system CA-bundle paths is available.
-
-**Version note:** The published v1.1.0 verifier predates the `certifi` fallback introduced by this change. The Windows manual DigiCert command below can verify a timestamp using `certifi`, but automatic Windows CA-bundle fallback in `ovl.py verify` requires a release containing this change.
-
-The normal verification process checks both DigiCert and FreeTSA timestamps. Do not use `--no-timestamps` unless you intentionally want to skip timestamp verification.
 
 Download `release/simple-run/` without the `ckpt-*.pt` files, then from that folder:
 
@@ -98,6 +74,49 @@ token files; a changed token file is caught when a segment is recomputed.
 This is a **consistency check**. It shows that the release matches its timestamped record. It
 recomputes no training, and the record comes from the publisher.
 
+### Windows
+
+Needs Python 3.12 or newer and Git for Windows. Git for Windows provides
+`openssl.exe` and `sha256sum.exe` in `C:\Program Files\Git\usr\bin`
+(adjust the path if installed elsewhere). The commands below were tested on
+Windows 11 with PowerShell 7, Python 3.12 and Git for Windows 2.51.
+
+```powershell
+$git = "C:\Program Files\Git"
+$env:PATH = "$git\usr\bin;$env:PATH"
+pip install huggingface_hub torch numpy
+hf download AOSSIE/openverifiable-enwiki-20260901-20260918-r1-evidence `
+  --repo-type dataset --include "release/simple-run/*" --exclude "*/ckpt-*" --local-dir ovl
+cd ovl/release/simple-run
+sha256sum -c --ignore-missing release-hashes.txt
+python -c "import hashlib,json;a=json.load(open('anchor.json'));h=hashlib.sha256(open('release-hashes.txt','rb').read()).hexdigest();assert h==a['release_hashes_sha256'],'release-hashes.txt does not match anchor.json';print('release-hashes.txt: MATCH anchor.json')"
+git clone -q --depth 1 --branch v1.1.0 https://github.com/AOSSIE-Org/OpenVerifiableLLM ovl-code
+$env:OVL_DEVICE = "cpu"
+python ovl-code/simple/ovl.py verify --run . --weights conversation-model.pt --no-timestamps
+openssl ts -verify -in anchor.digicert.tsr -data anchor.json -CAfile "$git\mingw64\etc\ssl\certs\ca-bundle.crt"
+curl.exe -sO https://freetsa.org/files/cacert.pem
+curl.exe -sO https://freetsa.org/files/tsa.crt
+openssl ts -verify -in anchor.freetsa.tsr -data anchor.json -CAfile cacert.pem -untrusted tsa.crt
+```
+
+The `--no-timestamps` option is needed because the v1.1.0 verifier does not
+automatically locate the Git for Windows CA bundle. The two OpenSSL commands
+above must both print `Verification: OK`. The verifier's warning that timestamps
+were skipped is expected; do not omit either manual timestamp check.
+
+**Git Bash.** Use the same downloaded release and cloned verifier. From the
+`release/simple-run` folder, run the verifier and manually check both timestamps:
+
+```bash
+OVL_DEVICE=cpu python ovl-code/simple/ovl.py verify --run . --weights conversation-model.pt --no-timestamps
+openssl ts -verify -in anchor.digicert.tsr -data anchor.json -CAfile /mingw64/etc/ssl/certs/ca-bundle.crt
+curl -sO https://freetsa.org/files/cacert.pem
+curl -sO https://freetsa.org/files/tsa.crt
+openssl ts -verify -in anchor.freetsa.tsr -data anchor.json -CAfile cacert.pem -untrusted tsa.crt
+```
+
+```
+
 ## 2. One segment, one click
 
 Recomputing a segment needs an **NVIDIA RTX 5090**, the GPU type the run was trained on. Other
@@ -146,8 +165,8 @@ openssl ts -verify -in anchor.digicert.tsr -data anchor.json -CAfile /etc/ssl/ce
 # DigiCert on macOS
 openssl ts -verify -in anchor.digicert.tsr -data anchor.json -CAfile /etc/ssl/cert.pem
 
-# DigiCert on Windows (Git Bash; requires certifi and cygpath)
-openssl ts -verify -in anchor.digicert.tsr -data anchor.json -CAfile "$(cygpath -m "$(python -c 'import certifi; print(certifi.where())')")"
+# DigiCert on Windows (Git Bash; Git for Windows CA bundle)
+openssl ts -verify -in anchor.digicert.tsr -data anchor.json -CAfile /mingw64/etc/ssl/certs/ca-bundle.crt
 
 # FreeTSA
 curl -sO https://freetsa.org/files/cacert.pem
@@ -155,7 +174,7 @@ curl -sO https://freetsa.org/files/tsa.crt
 openssl ts -verify -in anchor.freetsa.tsr -data anchor.json -CAfile cacert.pem -untrusted tsa.crt
 ```
 
-Each verification command should print `Verification: OK` when successful. On Windows, the commands above require Git Bash, Python, the installed `certifi` package, and OpenSSL.
+Each verification command should print `Verification: OK` when successful. On Windows, use Git Bash, Python and OpenSSL; the DigiCert command uses Git for Windows' CA bundle.
 
 Runs trained with the current `simple/ovl.py` also stamp every chain entry as it is written. Check those with `python simple/stamp.py RUN --check`.
 

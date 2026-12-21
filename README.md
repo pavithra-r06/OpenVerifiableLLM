@@ -65,9 +65,11 @@ segment was recomputed bit for bit on a second machine. The other terms are defi
 ollama run ryoari/openverifiablellm "Tell me about the Moon."
 ```
 
-**2. Consistency check, no GPU (10 minutes).** Needs Python 3.12 or newer, `git`, `openssl`,
-`sha256sum` and network access. On macOS, `sha256sum` comes with `brew install coreutils` (as
-`gsha256sum`).
+**2. Consistency check, no GPU (10 minutes).** The command below is the Linux/macOS
+quick-start path and needs Python 3.12 or newer, `git`, `openssl`, `sha256sum` and network
+access. On macOS, `sha256sum` comes with `brew install coreutils` (as `gsha256sum`).
+Windows users should follow the tested PowerShell or Git Bash instructions in
+[docs/verify.md](docs/verify.md).
 
 ```bash
 pip install huggingface_hub torch numpy
